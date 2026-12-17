@@ -338,7 +338,9 @@ condition contributes the hash of the empty string.
 
 A block is valid only if `tx_merkle_root` matches the transaction IDs,
 `tx_auth_root` matches the witnesses and every witness passes
-[verification](#signing-and-verification).
+[verification](#signing-and-verification). Miners, signers and nodes at
+the chain tip apply this rule in full. The one exception is a block
+downloaded [without its witnesses](#retained-witnesses).
 
 Nodes MUST relay and mine transactions with their witnesses. Two copies
 of a transaction can share an ID and differ in their witnesses. A node
@@ -348,8 +350,10 @@ failed verification.
 Because the block hash commits to witnesses separately, a node can
 discard the witnesses of old blocks and still check each block against
 its hash. An ML-DSA-44 witness is 5,084 bytes, against 66 bytes for a
-legacy single-signature condition. Whether nodes discard old witnesses
-by default is outside the scope of this SIP.
+legacy single-signature condition. [Retained witnesses](#retained-witnesses)
+gives the rules for discarding them and for accepting a block without
+them. Whether nodes discard old witnesses by default is outside the
+scope of this SIP.
 
 ## Block signatures
 
@@ -613,6 +617,47 @@ tenure-first block that descends from it. That takes 70% of the signer
 weight of that tenure, as signing a different block at that height does
 today.
 
+### Retained witnesses
+
+These are also rules of the peer network. A node that keeps every
+[witness](#transaction-id-and-authorization-root) remains valid.
+
+A node MAY discard the witnesses of a block it has processed, except
+that it MUST keep them for every block whose burn view is within the
+last 6 Bitcoin blocks of its Bitcoin tip. It discards all of a block's
+witnesses or none.
+
+A node serves a block it has discarded witnesses for with each new-mode
+spending condition's witness replaced by a zero policy length and a zero
+signature count, as in the transaction ID. Each transaction then hashes
+to its ID. The block hash is unchanged.
+
+A node that downloads a block MUST treat it as follows.
+
+1. If every new-mode condition in the block has an empty witness, the
+   block is *without witnesses*. The node MUST accept it if it passes
+   the [download rule](#retained-signatures-and-block-download) for
+   signatures: it carries signatures that pass validation, or it is an
+   ancestor of a block that does. The node checks `tx_merkle_root`,
+   executes every transaction and checks the resulting state. It does
+   not check `tx_auth_root` or any witness.
+2. Otherwise the block carries witnesses. `tx_auth_root` MUST match them
+   and every witness MUST pass verification.
+
+Blocks proposed to signers and blocks relayed at the chain tip always
+carry their witnesses. A node MUST NOT accept such a block without them,
+and a signer MUST NOT sign one.
+
+The trade differs from the one for signatures. The signers of a block
+commit to its `tx_auth_root`, and they verified every witness before
+signing. A node that accepts a block without witnesses takes each of its
+authorizations on the word of 70% of that tenure's signer weight. Signer
+keys that leak after their cycle could therefore show a syncing node a
+history that contains transfers nobody authorized. Nodes that processed
+those blocks with their witnesses are not affected. A node that wants to
+verify every authorization itself syncs from a node that keeps every
+witness.
+
 ### StackerDB chunks
 
 Signers and miners exchange block proposals, pre-commits and block
@@ -740,8 +785,9 @@ A public key cannot be recovered from an ML-DSA signature. Software that
 identifies a block's signers by recovering keys from `signer_signature`
 must use the index in each entry.
 
-Blocks served by nodes that discard old signatures have none. Explorers,
-indexers and anyone who wants every signature must run, or sync from, a
+Blocks served by nodes that discard old signatures have none, and the
+same holds for [witnesses](#retained-witnesses). Explorers, indexers and
+anyone who wants every signature or witness must run, or sync from, a
 node that keeps them.
 
 Miners must register a key in the new form before the [first
